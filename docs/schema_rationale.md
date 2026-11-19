@@ -58,11 +58,32 @@ No association has a date outside this set. This indicates Summit Ridge runs a *
 
 **Triangulated finding:** SR-09 (Pinecrest Gardens) is the most under-managed association in the portfolio by three independent signals at once — no reserve study on file, an incomplete board, and the sparsest election history of any association (active in only 2 of 6 company-wide cycles). This is a strong concrete example to carry into the one-pager's "areas to watch" section and into the Task 4 automation proposal.
 
-## 4. Schema design (in progress)
+## 4. Schema design — finalized
 
-Entities decided so far:
-- `associations`
-- `people` + `board_memberships` (matching logic per §2)
-- `vendors` + `association_vendors` (cleaning/dedup rationale TBD)
+### Entities
+- **`associations`** — one row per HOA. Primary key: `hoa_code` (natural key — see "Primary key strategy" below).
+- **`people`** — one row per distinct person (identity-matching logic per §2). Primary key: `bigint identity`.
+- **`board_memberships`** — one row per board term (person × association × role × term dates). Foreign keys to `people` and `associations`.
+- **`vendors`** — one row per real company, post-dedup. Primary key: `bigint identity`.
+- **`association_vendors`** — join table for the many-to-many vendor↔association relationship (a vendor can serve many associations, an association uses many vendors, some vendors serve none yet).
 
-Still open: current-board derivation (derived at query time vs. stored), money/date type choices for the messy financial and date fields, and primary key strategy (natural `hoa_code` vs. surrogate key).
+### Current board membership — derived, not stored
+A board member is "current" if `term_end IS NULL` or `term_end` is on/after today, computed at query time rather than stored as a flag — avoids the flag silently going stale if nobody updates it after an election. All historical term rows are retained indefinitely rather than deleted: the dataset is small, and historical terms carry real analytical value (the entire election-calendar finding in §3 came from looking at past terms, not just current ones).
+
+**Why blank `term_end` is treated as "currently serving," not "unknown":** this was tested against all 52 `board_members` rows rather than assumed outright. Two patterns held consistently across the full dataset:
+1. Whenever `term_end` *is* populated, it is always one of the six master election-calendar dates identified in §3 — never a stray or partial value — consistent with someone deliberately recording an end only once one is actually decided, not inconsistently forgetting to fill in a field.
+2. Blank `term_end` rows are not concentrated only among recently-started terms — several trace back to the earliest recorded cycle (C1, 2023-07-01) and remain blank roughly 2.5 years later, which rules out "hasn't happened yet" as the sole explanation.
+
+Together, this is more consistent with "no end has been set because this appointment is open-ended" (normal for continuity roles like Treasurer/President under many real HOA bylaws) than with inconsistent data entry. This is still a stated assumption, not a fact the data proves outright, and is flagged here accordingly — but it is also the only interpretation under which a "current board" feature works at all: treating blanks as unknown-and-excluded would leave several associations showing implausibly sparse boards, since a meaningful share of legitimately active members have open-ended terms.
+
+### Field type decisions
+- **`monthly_dues`, `reserve_balance`** → `numeric`, never `float` — money requires exact decimal arithmetic; floats introduce rounding error.
+- **`state`** → `text`/`char(2)` with a `CHECK` constraint against a fixed list of valid state codes. A full lookup table was considered and rejected as overkill for a 2-letter code; unconstrained free text was rejected because it allows the exact messiness we're cleaning up in Task 2 (`CA`/`Calif.`/`California`/`ca`) to re-enter later.
+- **`fiscal_year_end`** → `smallint` with `CHECK (fiscal_year_end BETWEEN 1 AND 12)`. This field represents a recurring month, not a calendar date, so storing it as `date` would require fabricating a meaningless year. An enum of month names was considered and rejected — it adds ceremony (fixed declaration order, more friction to alter later) without adding correctness beyond what the `CHECK` constraint already guarantees; a human-readable month name, where needed, is computed at query/display time instead of stored.
+- **`last_reserve_study`** → `date`. One source row (`04/2022`) gives only month and year, no day; the missing day defaults to the 1st of the month. This is an explicit, documented assumption, chosen for query simplicity over the alternative (storing year/month separately when day is unknown), which would be more literally honest about what's known but more awkward to query consistently.
+- **`has_reserve_study`** → `boolean NOT NULL` (every source row has a value).
+- **`coi_on_file`** (vendors) → `boolean`, nullable. Blank in the source means "never recorded," which is meaningfully different from a confirmed `No` — a vendor actively doing work with no insurance on file is a real compliance risk, while a vendor nobody has asked yet is a data-collection gap, not a risk signal. Collapsing both to `false` would make a genuine compliance gap indistinguishable from one nobody's looked into.
+
+### Primary key strategy
+- **`associations.hoa_code`** — natural primary key. It is already unique and stable in the source data, is more readable in queries than an opaque surrogate, and none of the usual reasons to prefer a surrogate key apply here (no public API exposing these IDs for enumeration, no multi-system/offline generation scenario, no auth/multi-tenant layer in this project).
+- **`people.id`, `vendors.id`** → `bigint identity` (auto-incrementing). Neither entity has a natural key in the source data — board members have no person ID, and vendor names/phones are exactly the messy fields being deduplicated, so they can't double as identity. UUIDs were considered (Supabase's own conventions lean toward them) and rejected here, since none of their actual advantages (non-enumerability, collision-free generation across independent systems) apply to a project this size with no public-facing ID exposure.
