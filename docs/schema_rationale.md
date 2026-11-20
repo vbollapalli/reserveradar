@@ -22,6 +22,10 @@ This is a living draft, built up as design decisions are made. It will be conver
 
 **Recommendation for Summit Ridge:** capture a stable person identifier (or at minimum require email) at board-member intake, so future cross-association matching doesn't have to rely on name-matching heuristics at all.
 
+**Person IDs are append-safe, within a documented limit.** The loading script never truncates `people` — each resolved person is looked up by exact `(full_name, email)` match against what's already stored; an existing match reuses its `id`, and only a genuinely new person gets a freshly assigned one (verified: re-running unchanged data reuses all 50 existing ids with zero new inserts; appending a new board member gets them `id = 51`, continuing the sequence rather than restarting it). `board_memberships` is fully rebuilt each run, which is cheap and sidesteps having to diff membership changes.
+
+The limitation: this does not re-evaluate a prior flag/merge decision if new corroborating evidence arrives later. For example, if a future row gave Reese Patel's SR-03 appearance a matching email, the current logic would still treat her SR-01 and SR-03 records as the two already-separate people stored from this run, rather than retroactively merging them — doing that would require the matching logic to reconsider existing `people` rows, not just the current CSV's rows. Treated here as an accepted scope boundary, not an oversight.
+
 ## 3. Election calendar & governance findings
 
 Every `term_start`/`term_end` value across the entire file resolves to exactly **6 distinct dates**, spaced roughly every 6 months from 2023-07-01 to 2026-01-01:

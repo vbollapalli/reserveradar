@@ -100,19 +100,38 @@ def to_param(value):
 
 
 def load_to_supabase(df, people_rows, row_to_person_key):
+    """people is never truncated -- an existing person (matched by exact
+    full_name + email) keeps their id across runs; only a genuinely new
+    person gets a freshly assigned one, continuing the identity sequence
+    rather than restarting it. board_memberships is fully rebuilt each run,
+    which is cheap and avoids having to diff membership changes."""
     load_dotenv()
     conn = psycopg2.connect(os.environ["DATABASE_URL"])
     cur = conn.cursor()
 
-    cur.execute("truncate board_memberships, people restart identity cascade;")
+    cur.execute("truncate board_memberships restart identity;")
 
     key_to_person_id = {}
+    new_count = 0
     for person in people_rows:
+        full_name = to_param(person["full_name"])
+        email = to_param(person["email"])
         cur.execute(
-            "insert into people (full_name, email) values (%s, %s) returning id;",
-            (to_param(person["full_name"]), to_param(person["email"])),
+            "select id from people where full_name = %s and email is not distinct from %s;",
+            (full_name, email),
         )
-        key_to_person_id[person["key"]] = cur.fetchone()[0]
+        existing = cur.fetchone()
+        if existing:
+            key_to_person_id[person["key"]] = existing[0]
+        else:
+            cur.execute(
+                "insert into people (full_name, email) values (%s, %s) returning id;",
+                (full_name, email),
+            )
+            new_id = cur.fetchone()[0]
+            key_to_person_id[person["key"]] = new_id
+            new_count += 1
+            print(f"  NEW PERSON: {full_name!r} -> id {new_id}")
 
     for idx, row in df.iterrows():
         person_id = key_to_person_id[row_to_person_key[idx]]
@@ -131,13 +150,31 @@ def load_to_supabase(df, people_rows, row_to_person_key):
     conn.commit()
     cur.close()
     conn.close()
-    print(f"\nLoaded {len(people_rows)} people and {len(df)} board memberships.")
+    print(f"\n{new_count} new people inserted, {len(key_to_person_id) - new_count} existing people reused.")
+    print(f"Loaded {len(df)} board memberships across {len(key_to_person_id)} people.")
+    return key_to_person_id
+
+
+def print_review(df, people_rows, row_to_person_key, key_to_person_id):
+    key_to_name = {p["key"]: p["full_name"] for p in people_rows}
+    review = pd.DataFrame([
+        {
+            "hoa_code": row["hoa_code"],
+            "person_id": key_to_person_id[row_to_person_key[idx]],
+            "full_name": key_to_name[row_to_person_key[idx]],
+            "role": row["role"],
+        }
+        for idx, row in df.iterrows()
+    ])
+    print("\n--- Board memberships (hoa_code, person_id, name, role) ---")
+    print(review.sort_values(["hoa_code", "person_id"]).to_string(index=False))
 
 
 def main():
     df = load_and_clean()
     people_rows, row_to_person_key = resolve_people(df)
-    load_to_supabase(df, people_rows, row_to_person_key)
+    key_to_person_id = load_to_supabase(df, people_rows, row_to_person_key)
+    print_review(df, people_rows, row_to_person_key, key_to_person_id)
 
 
 if __name__ == "__main__":
