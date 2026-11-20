@@ -1,6 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { generateAreasToWatch } from "@/lib/areas-to-watch";
+import { StatusBadge } from "@/components/StatusBadge";
+import { PrintButton } from "@/components/PrintButton";
+import { riskLevel } from "@/lib/status";
 import type { AssociationProfile } from "@/lib/types";
 
 // Opts this route out of prerendering under Next.js 16's cacheComponents
@@ -59,12 +63,34 @@ export default async function AssociationPage({
   // about to 404.
   const areasToWatch = await generateAreasToWatch(profile);
 
+  // Same banding as the landing page, but with the richer flags this page
+  // already has on hand (reserve coverage, not just presence of a study).
+  const status = riskLevel([
+    board_completeness.filled < board_completeness.total,
+    !financials.has_reserve_study,
+    !has_any_vendors,
+    financials.reserve_coverage_years !== null && financials.reserve_coverage_years < 1,
+  ]);
+
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
+      <div className="no-print mb-4 flex items-center justify-between">
+        <Link href="/" className="text-sm text-gray-500 hover:text-gray-700">
+          &larr; All associations
+        </Link>
+        <PrintButton />
+      </div>
+
       <header className="mb-10 border-b border-gray-200 pb-6">
-        <h1 className="text-3xl font-bold text-gray-900">{identity.association_name}</h1>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="text-3xl font-bold text-gray-900">{identity.association_name}</h1>
+          <StatusBadge level={status} />
+        </div>
         <p className="mt-1 text-gray-500">
           {identity.city}, {identity.state} &middot; {identity.hoa_code}
+        </p>
+        <p className="mt-2 text-xs text-gray-400">
+          Generated {new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
         </p>
       </header>
 
