@@ -19,3 +19,7 @@ out/
 
 # os
 .DS_Store
+
+# local-only database backups -- not meant to live on GitHub even in a
+# private repo (no reason to duplicate the whole dataset there)
+backups/
