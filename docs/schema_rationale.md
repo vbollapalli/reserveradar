@@ -1,6 +1,6 @@
-# Schema & Cleaning Rationale — Working Draft
+# Schema Design & Data Cleaning Rationale
 
-This is a living draft, built up as design decisions are made. It will be converted to the final Word doc deliverable once the schema and cleaning steps are finalized.
+Summit Ridge Community Management DataHub — Tasks 1 & 2
 
 ## 1. Business context (read from the data, not just the brief)
 
@@ -140,3 +140,34 @@ Together, this is more consistent with "no end has been set because this appoint
 ### Primary key strategy
 - **`associations.hoa_code`** — natural primary key. It is already unique and stable in the source data, is more readable in queries than an opaque surrogate, and none of the usual reasons to prefer a surrogate key apply here (no public API exposing these IDs for enumeration, no multi-system/offline generation scenario, no auth/multi-tenant layer in this project).
 - **`people.id`, `vendors.id`** → `bigint identity` (auto-incrementing). Neither entity has a natural key in the source data — board members have no person ID, and vendor names/phones are exactly the messy fields being deduplicated, so they can't double as identity. UUIDs were considered (Supabase's own conventions lean toward them) and rejected here, since none of their actual advantages (non-enumerability, collision-free generation across independent systems) apply to a project this size with no public-facing ID exposure.
+
+## 8. New findings from building the live one-pager (Task 3)
+
+Building `get_association_profile()` — the single Postgres function the Task 3 app reads from — surfaced findings that the static CSV analysis in §3–§4 didn't, because it required resolving "current" against the literal clock rather than a snapshot.
+
+**"Current board" measured against today, not the dataset's own last cycle, reveals a bigger governance gap than §3 found.** §3's board-composition table was built from which election cycles an association appears in at all — a static view. The live function instead asks "whose `term_end` is `NULL` or still in the future, as of right now" — because a live DataHub should show who's actually serving today, not freeze at whatever moment the CSV was exported. Checked against every association:
+
+| Association | Current board (of 5) |
+|---|---|
+| SR-01 | 1 |
+| SR-02 | 0 |
+| SR-03 | 2 |
+| SR-04 | 2 |
+| SR-05 | 1 |
+| SR-06 | 1 |
+| SR-07 | 3 |
+| SR-08 | 2 |
+| SR-09 | 2 |
+| SR-10 | 1 |
+| SR-11 | 2 |
+| SR-12 | 2 |
+
+**No association in the portfolio currently has a full 5-seat board.** This is a materially stronger finding than §3's "4 associations missing 2 fixed seats" — those 4 were missing seats *by design* (no Secretary/Member at Large were ever recorded); every other association is *also* short today, because a term ended and nothing was filed to replace it. The one-pager keeps both views rather than picking one: a `current_board` table (who's verifiably serving right now) and a separate `past_board` table (everyone whose term has lapsed, most recent first) — so a lapsed seat is visible as a gap rather than silently dropped once its `term_end` passes.
+
+**Two new financial metrics, chosen to be self-contained rather than needing portfolio context to interpret:**
+- `reserve_coverage_years` = `reserve_balance / (monthly_dues × 12)` — "years of dues banked." A raw reserve-per-unit dollar figure means little without seeing the rest of the portfolio next to it; this doesn't.
+- `reserve_vs_peers` — a live linear regression of `reserve_balance` on `unit_count`, fit fresh on every query across every association with both fields known (via Postgres's built-in `regr_slope`/`regr_intercept` aggregates), reporting this association's actual reserve against what's expected for its size. This operationalizes the §4 finding that comparing an association's reserve against the *portfolio average* is misleading — "compare against similarly-sized peers" is now a literal, continuously-recomputed feature instead of a one-time chart.
+
+**A caveat the second metric immediately surfaced: SR-10 computes to 125 years of reserve coverage.** The arithmetic is correct (`$690,250 / ($460 × 12)`) — this is not a bug. SR-10 sits at the extreme end of the economies-of-scale pattern flagged in §4 as "almost suspiciously clean": it's the portfolio's largest association (140 units), with the lowest dues-per-unit and among the highest reserve-per-unit. No real HOA reserve policy targets anything close to 125 years of coverage, so this extreme result reinforces §4's existing suspicion that the financial figures were generated formulaically from `unit_count` rather than measured independently per association. Extreme values of this metric should be read as a signal about the data's likely synthetic origin, not taken as a literal real-world funding assessment.
+
+**A permissions lesson, not a data one.** RLS policies (§7's `associations`/`people`/`board_memberships`/`vendors` tables) restrict *which rows* a role can see, but a role still needs the underlying `GRANT SELECT` to query a table at all — the earlier migrations enabled RLS with public-read policies but never granted the privilege itself, so the live app's `anon` role was blocked until a follow-up migration added it. Worth noting because it's an easy gap to leave in a schema that otherwise looks fully locked down.
