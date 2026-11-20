@@ -84,6 +84,15 @@ Dues-per-unit decreases monotonically as size increases; reserve-per-unit increa
 
 Treating all three identically in the one-pager's "areas to watch" section would flatten a real distinction worth preserving.
 
+**A visual cross-check on SR-02's missing `unit_count`.** SR-02 is missing `unit_count`, but both `monthly_dues` ($310) and `reserve_balance` ($98,750) are known. Fitting a quadratic regression of dues and reserve balance against unit count for the 8 associations where all three are known, then solving each fit for SR-02's actual dues and reserve values, gives two independent estimates:
+
+![Estimating SR-02's missing unit count](unit_count_estimate.png)
+
+- From `monthly_dues`: ~55 units
+- From `reserve_balance`: ~42 units
+
+The two don't agree exactly, but they land in the same general range (low-to-mid-size association, well below the portfolio's largest), which is a reasonable cross-check given only 8 data points to fit against. **This estimate is analysis only — `unit_count` stays `NULL` in the actual database for SR-02.** Writing a derived number into the table in place of a real one would misrepresent a guess as recorded fact; the value belongs in this write-up as supporting commentary, not in the schema as data.
+
 ## 5. Missing-value handling commitment (Task 2)
 
 `reserve_balance` and `last_reserve_study` carry two different placeholder spellings for "unknown" (`N/A`, `TBD`) plus genuine blanks. All three convert to `NULL` during cleaning — but each conversion is printed/logged during the ETL run (which association, which field, which original placeholder value), not silently absorbed. This mirrors the board_members cleaning approach: missing data is normalized, but never disappears without a visible trace.
