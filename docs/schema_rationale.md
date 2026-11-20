@@ -58,7 +58,37 @@ No association has a date outside this set. This indicates Summit Ridge runs a *
 
 **Triangulated finding:** SR-09 (Pinecrest Gardens) is the most under-managed association in the portfolio by three independent signals at once — no reserve study on file, an incomplete board, and the sparsest election history of any association (active in only 2 of 6 company-wide cycles). This is a strong concrete example to carry into the one-pager's "areas to watch" section and into the Task 4 automation proposal.
 
-## 4. Schema design — finalized
+## 4. Financial pattern analysis (`hoas_export.csv`)
+
+**Economies of scale, almost suspiciously clean.** Annual dues-per-unit (`monthly_dues × 12 / unit_count`) and reserve-per-unit (`reserve_balance / unit_count`) were computed for the 8 associations with complete data, sorted by size:
+
+| Association | Units | Annual dues/unit | Reserve/unit |
+|---|---|---|---|
+| SR-08 | 28 | $94.29 | $1,571 |
+| SR-05 | 36 | $85.00 | $1,700 |
+| SR-11 | 40 | $82.50 | $2,200 |
+| SR-01 | 48 | $71.25 | $2,969 |
+| SR-12 | 66 | $64.55 | $3,052 |
+| SR-07 | 94 | $49.79 | $4,031 |
+| SR-04 | 120 | $41.50 | $4,267 |
+| SR-10 | 140 | $39.43 | $4,930 |
+
+Dues-per-unit decreases monotonically as size increases; reserve-per-unit increases monotonically as size increases — with zero exceptions across all 8 rows. That's a real-world-plausible pattern (fixed costs spread over more units; more units' worth of contributions accumulating reserves over time), but a relationship this clean, with no noise anywhere, suggests the figures were likely generated with `unit_count` as an underlying driver rather than independently per association. Practical implication: comparing an association's reserve against the *portfolio average* would be misleading — comparing against similarly-*sized* peers is the fairer baseline, since size alone explains most of the variance.
+
+**Fiscal year end: a minority quarterly pattern.** 8 of 12 associations run a December (calendar-year) fiscal year. The 3 that don't — SR-04 (June), SR-08 (March), SR-10 (September) — are each exactly one quarter apart from December and from each other (the four standard calendar-quarter-close months). Minor, but tidy enough to probably not be noise — plausibly associations that retained a prior management company's fiscal calendar.
+
+**The "no reserve study" flag isn't one story — it's two.** SR-03, SR-06, and SR-09 all lack a reserve study, but they're not equally distressed:
+- **SR-03** — unit count, dues, every other field look completely normal. The *only* gap is the missing study/balance. Reads as administratively incomplete, not financially troubled.
+- **SR-06** — broken across nearly every field (no unit count, a suspicious `$0` dues figure, `TBD` reserve). The most compromised record in the portfolio.
+- **SR-09** — already identified (§3) as a triple-signal case: no study, an incomplete board, and the sparsest election history of any association. The most *persistently under-managed* association, not just financially incomplete.
+
+Treating all three identically in the one-pager's "areas to watch" section would flatten a real distinction worth preserving.
+
+## 5. Missing-value handling commitment (Task 2)
+
+`reserve_balance` and `last_reserve_study` carry two different placeholder spellings for "unknown" (`N/A`, `TBD`) plus genuine blanks. All three convert to `NULL` during cleaning — but each conversion is printed/logged during the ETL run (which association, which field, which original placeholder value), not silently absorbed. This mirrors the board_members cleaning approach: missing data is normalized, but never disappears without a visible trace.
+
+## 6. Schema design — finalized
 
 ### Entities
 - **`associations`** — one row per HOA. Primary key: `hoa_code` (natural key — see "Primary key strategy" below).
