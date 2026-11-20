@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { generateAreasToWatch } from "@/lib/areas-to-watch";
 import type { AssociationProfile } from "@/lib/types";
 
 // Opts this route out of prerendering under Next.js 16's cacheComponents
@@ -53,6 +54,11 @@ export default async function AssociationPage({
 
   const { identity, financials, current_board, past_board, board_completeness, vendors, has_any_vendors } = profile;
 
+  // Fetched after the notFound() check above, so profile.financials is
+  // guaranteed non-null here -- no point calling the LLM for a page that's
+  // about to 404.
+  const areasToWatch = await generateAreasToWatch(profile);
+
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
       <header className="mb-10 border-b border-gray-200 pb-6">
@@ -75,6 +81,14 @@ export default async function AssociationPage({
         />
         <Stat label="Board seats filled" value={`${board_completeness.filled} / ${board_completeness.total}`} />
       </section>
+
+      {/* AI-generated narrative, grounded in the structured facts above --
+          never the source of truth itself, just a summary of it. */}
+      <Section title="Areas to watch">
+        <p className="rounded-lg bg-amber-50 p-4 text-sm leading-relaxed text-gray-800">
+          {areasToWatch ?? "Summary unavailable right now. See the financial snapshot and governance sections below for the underlying details."}
+        </p>
+      </Section>
 
       {/* Financial detail */}
       <Section title="Financial snapshot">
