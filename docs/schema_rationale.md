@@ -101,7 +101,17 @@ The two don't agree exactly, but they land in the same general range (low-to-mid
 
 `reserve_balance` and `last_reserve_study` carry two different placeholder spellings for "unknown" (`N/A`, `TBD`) plus genuine blanks. All three convert to `NULL` during cleaning — but each conversion is printed/logged during the ETL run (which association, which field, which original placeholder value), not silently absorbed. This mirrors the board_members cleaning approach: missing data is normalized, but never disappears without a visible trace.
 
-## 6. Schema design — finalized
+## 6. Vendor data findings (`vendors_intake.csv`)
+
+Ran a programmatic EDA (grouping by normalized phone, normalized email, exact name, and pairwise fuzzy name similarity) rather than relying on a manual read. Findings:
+
+- **All 3 duplicate vendor groups are confirmed by two independent signals that perfectly agree**: normalized phone and normalized email converge on the exact same clusters (Bright Path Landscaping ×3, Coastline Plumbing ×2, Reliable Electric/Electrical Services ×2). Fuzzy name-similarity scoring corroborates 2 of the 3 (0.92 and 0.76 respectively) — the third (Coastline) is an exact name match already.
+- **Post-dedup, the portfolio has exactly 10 real vendor companies, each covering a different trade** — zero redundancy. No trade category currently has a backup vendor on file; if the sole plumber or electrician becomes unavailable, there's no alternate option recorded.
+- **The "prospect" count refines from 5 to 4 once the merge is applied.** Reliable Electrical Services looks like a prospect in isolation (blank `serves_hoa_codes`), but it's the same company as Reliable Electric, which does serve SR-01 — matching exactly the "check after merging, not per-row" trap flagged earlier.
+- **Only 5 of 12 associations have any vendor relationship recorded at all** (SR-01, 04, 07, 10, 12). The other 7 appear nowhere in this file — either a real operational gap or an incomplete intake export, consistent with the "ungoverned, form-by-form vendor process" story.
+- `service_area` only ever references the same 4 towns already known from `hoas_export.csv` — vendors operate in the same tight geography as the associations, no surprises there.
+
+## 7. Schema design — finalized
 
 ### Entities
 - **`associations`** — one row per HOA. Primary key: `hoa_code` (natural key — see "Primary key strategy" below).
