@@ -27,7 +27,7 @@ export default async function Home() {
   return (
     <main className="mx-auto max-w-3xl px-6 py-10">
       <header className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900">Summit Ridge DataHub</h1>
+        <h1 className="text-3xl font-bold text-gray-900">ReserveRadar</h1>
         <p className="mt-1 text-gray-500">Select an association to view its live one-pager.</p>
       </header>
 
